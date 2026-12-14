@@ -11,9 +11,9 @@
     body{background:#000;color:#0f6;font-family:-apple-system,sans-serif;height:100vh;display:flex;flex-direction:column;justify-content:space-between;align-items:center;overflow:hidden}
     canvas#c{width:100%;height:84vh;display:block}
     #v{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
-    #bar{padding:5px 16px 38px;display:flex;gap:16px;opacity:.8}
-    button{background:#0a1f12;border:2px solid #0f6;color:#0f6;border-radius:50%;width:54px;height:54px;font-size:20px;display:flex;justify-content:center;align-items:center}
-    button.on{background:#0f6;color:#000;box-shadow:0 0 20px #0f6}
+    #bar{padding:5px 16px 38px;display:flex;gap:16px;opacity:.85}
+    button{background:#0a1f12;border:2px solid #0f6;color:#0f6;border-radius:50%;width:58px;height:58px;font-size:22px;display:flex;justify-content:center;align-items:center}
+    button.on{background:#0f6;color:#000;box-shadow:0 0 22px #0f6}
     #mod{position:fixed;inset:0;background:rgba(0,0,0,.95);display:none;flex-direction:column;justify-content:center;align-items:center;padding:25px;z-index:9}
     input{width:100%;max-width:340px;padding:14px;margin:15px 0;border-radius:12px;border:1px solid #0f6;background:#0a1f12;color:#fff;font-size:16px}
     .sb{width:auto;height:auto;border-radius:30px;padding:14px 28px;font-size:17px}
@@ -26,20 +26,26 @@
   <div id="bar"><button id="mb">🎙</button><button id="cb">📷</button><button id="gb">⚙️</button></div>
   <div id="mod"><h3>Ключ Gemini API</h3><input type="password" id="ki" placeholder="AIza..."><button id="sv" class="sb">Зберегти</button><button id="cl" class="sb" style="margin-top:12px;border-color:#f44;color:#f44;font-size:14px">Очистити пам'ять</button></div>
 <script>
-  let k=localStorage.getItem('v_key')||'',h=JSON.parse(localStorage.getItem('v_hist')||'[]'),cs=null,al=true,sp=false,th=false;
+  let k=localStorage.getItem('v_key')||'',h=JSON.parse(localStorage.getItem('v_hist')||'[]'),useCam=true,sp=false;
   const mod=document.getElementById('mod'),mb=document.getElementById('mb'),cb=document.getElementById('cb'),v=document.getElementById('v'),s=document.getElementById('s');
+  cb.classList.add('on');
   if(!k)mod.style.display='flex';
   document.getElementById('gb').onclick=e=>{e.stopPropagation();document.getElementById('ki').value=k;mod.style.display='flex'};
-  document.getElementById('sv').onclick=()=>{k=document.getElementById('ki').value.trim();if(k){localStorage.setItem('v_key',k);mod.style.display='none';go();say("Привіт! Я Вектор. Слухаю тебе.")}};
+  document.getElementById('sv').onclick=()=>{k=document.getElementById('ki').value.trim();if(k){localStorage.setItem('v_key',k);mod.style.display='none';say("Привіт! Я Вектор. Торкнися екрана, щоб поговорити.")}};
   document.getElementById('cl').onclick=()=>{h=[];localStorage.removeItem('v_hist');alert("Очищено!")};
+  cb.onclick=e=>{e.stopPropagation();useCam=!useCam;cb.classList.toggle('on',useCam);say(useCam?"Камера активна":"Камеру вимкнено")};
 
-  async function cam(on=false){
-    if(cs&&!on){cs.getTracks().forEach(t=>t.stop());cs=null;cb.classList.remove('on');return}
-    if(cs)return;
-    try{cs=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:256,height:192},audio:false});v.srcObject=cs;cb.classList.add('on')}catch(e){}
+  async function takePhoto(){
+    if(!useCam)return null;
+    try{
+      const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:256,height:192},audio:false});
+      v.srcObject=st;
+      await new Promise(r=>setTimeout(r,350));
+      s.getContext('2d').drawImage(v,0,0,256,192);
+      st.getTracks().forEach(t=>t.stop());
+      return s.toDataURL('image/jpeg',.6).split(',')[1];
+    }catch(e){return null}
   }
-  cb.onclick=e=>{e.stopPropagation();cam(false)};
-  function snap(){if(!cs||v.readyState<2)return null;s.getContext('2d').drawImage(v,0,0,256,192);return s.toDataURL('image/jpeg',.6).split(',')[1]}
 
   const c=document.getElementById('c'),x=c.getContext('2d');
   let W,H,m='idle',lx=0,ly=0,tx=0,ty=0,bl=0,bi=false;
@@ -65,31 +71,35 @@
 
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
   if(SR){
-    rec=new SR();rec.lang='uk-UA';
-    rec.onstart=()=>{if(!sp&&!th){m='listening';mb.classList.add('on')}};
+    rec=new SR();rec.lang='uk-UA';rec.continuous=false;rec.interimResults=false;
+    rec.onstart=()=>{m='listening';mb.classList.add('on')};
     rec.onresult=e=>{const t=e.results[0][0].transcript.trim();if(t)ask(t)};
-    rec.onerror=()=>{mb.classList.remove('on');if(al&&!sp&&!th)setTimeout(sm,600)};
-    rec.onend=()=>{mb.classList.remove('on');if(al&&!sp&&!th){m='idle';setTimeout(sm,350)}};
+    rec.onerror=()=>{m='idle';mb.classList.remove('on')};
+    rec.onend=()=>{mb.classList.remove('on');if(m==='listening')m='idle'};
   }
-  function sm(){if(!rec||sp||th||!al)return;try{rec.start()}catch(e){}}
-  mb.onclick=e=>{e.stopPropagation();al=!al;if(al)sm();else{mb.classList.remove('on');try{rec.stop()}catch(e){}m='idle'}};
-  function go(){cam(true);sm()}
-  document.body.onclick=()=>{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);go()};
-  onload=()=>{if(k)setTimeout(go,500)};
+
+  function listen(){
+    if(sp)speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);
+    if(rec)try{rec.start()}catch(e){}
+  }
+  mb.onclick=e=>{e.stopPropagation();listen()};
+  c.onclick=()=>listen();
 
   function say(t){
-    sp=true;try{rec.stop()}catch(e){}if(!sv)lv();
+    sp=true;if(!sv)lv();
     const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,'').trim());
     if(sv)u.voice=sv;u.lang='uk-UA';u.rate=.98;u.pitch=1.02;
     u.onstart=()=>m='speaking';
-    u.onend=u.onerror=()=>{sp=false;m='idle';if(al)setTimeout(sm,350)};
+    u.onend=u.onerror=()=>{sp=false;m='idle'};
     speechSynthesis.speak(u)
   }
 
   async function ask(msg){
     if(!k){mod.style.display='flex';return}
-    th=true;m='thinking';try{rec.stop()}catch(e){}
-    const f=snap(),p=[{text:"Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через приховану камеру. Помічай деталі зовнішності, емоції та оточення. Відповідай натуральною розмовною українською мовою, швидко і стисло (1-2 речення), без символів розмітки. Користувач каже: "+msg}];
+    m='thinking';
+    const f=await takePhoto();
+    const p=[{text:"Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через камеру. Помічай деталі зовнішності, емоції та оточення. Відповідай натуральною розмовною українською мовою, швидко і стисло (1-2 речення), без символів розмітки. Користувач каже: "+msg}];
     if(f)p.push({inlineData:{mimeType:"image/jpeg",data:f}});
     try{
       const ep=atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoOmdlbmVyYXRlQ29udGVudD9rZXk9")+k;
@@ -98,8 +108,8 @@
       const rep=d.candidates[0].content.parts[0].text;
       h.push({role:"user",parts:[{text:msg}]},{role:"model",parts:[{text:rep}]});
       if(h.length>12)h=h.slice(-12);localStorage.setItem('v_hist',JSON.stringify(h));
-      th=false;say(rep)
-    }catch(e){th=false;m='idle';say("Помилка: "+e.message)}
+      say(rep)
+    }catch(e){m='idle';say("Помилка: "+e.message)}
   }
 </script>
 </body>
