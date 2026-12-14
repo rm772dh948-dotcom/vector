@@ -2,221 +2,104 @@
 <html lang="uk">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Вектор">
   <title>Вектор</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body { background: #000; color: #00ff66; font-family: -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; align-items: center; overflow: hidden; }
-    canvas#c { width: 100%; height: 84vh; display: block; }
-    #hiddenCam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-    #controls { padding: 5px 16px 38px; display: flex; gap: 16px; opacity: 0.75; }
-    button { background: #0a1f12; border: 2px solid #00ff66; color: #00ff66; border-radius: 50%; width: 54px; height: 54px; font-size: 20px; display: flex; justify-content: center; align-items: center; box-shadow: 0 0 12px rgba(0,255,102,0.25); }
-    button.active { background: #00ff66; color: #000; box-shadow: 0 0 22px #00ff66; }
-    #modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: none; flex-direction: column; justify-content: center; align-items: center; padding: 25px; z-index: 99; }
-    input { width: 100%; max-width: 340px; padding: 14px; margin: 15px 0; border-radius: 12px; border: 1px solid #00ff66; background: #0a1f12; color: #fff; font-size: 16px; }
-    .saveBtn { width: auto; height: auto; border-radius: 30px; padding: 14px 28px; font-size: 17px; }
+    *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+    body{background:#000;color:#0f6;font-family:-apple-system,sans-serif;height:100vh;display:flex;flex-direction:column;justify-content:space-between;align-items:center;overflow:hidden}
+    canvas#c{width:100%;height:84vh;display:block}
+    #v{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+    #bar{padding:5px 16px 38px;display:flex;gap:16px;opacity:.8}
+    button{background:#0a1f12;border:2px solid #0f6;color:#0f6;border-radius:50%;width:54px;height:54px;font-size:20px;display:flex;justify-content:center;align-items:center}
+    button.on{background:#0f6;color:#000;box-shadow:0 0 20px #0f6}
+    #mod{position:fixed;inset:0;background:rgba(0,0,0,.95);display:none;flex-direction:column;justify-content:center;align-items:center;padding:25px;z-index:9}
+    input{width:100%;max-width:340px;padding:14px;margin:15px 0;border-radius:12px;border:1px solid #0f6;background:#0a1f12;color:#fff;font-size:16px}
+    .sb{width:auto;height:auto;border-radius:30px;padding:14px 28px;font-size:17px}
   </style>
 </head>
 <body>
-  <div id="hiddenCam"><video id="vid" autoplay playsinline muted></video></div>
+  <video id="v" autoplay playsinline muted></video>
   <canvas id="c"></canvas>
-  <canvas id="snap" width="256" height="192" style="display:none;"></canvas>
-
-  <div id="controls">
-    <button id="micBtn">🎙</button>
-    <button id="camBtn">📷</button>
-    <button id="settingsBtn">⚙️</button>
-  </div>
-
-  <div id="modal">
-    <h3>Ключ Google Gemini API</h3>
-    <input type="password" id="keyInput" placeholder="Встав ключ (AIza...)">
-    <button id="saveBtn" class="saveBtn">Зберегти</button>
-    <button id="clearBtn" class="saveBtn" style="margin-top:14px; font-size:14px; border-color:#f44; color:#f44;">Очистити пам'ять</button>
-  </div>
-
+  <canvas id="s" width="256" height="192" style="display:none"></canvas>
+  <div id="bar"><button id="mb">🎙</button><button id="cb">📷</button><button id="gb">⚙️</button></div>
+  <div id="mod"><h3>Ключ Gemini API</h3><input type="password" id="ki" placeholder="AIza..."><button id="sv" class="sb">Зберегти</button><button id="cl" class="sb" style="margin-top:12px;border-color:#f44;color:#f44;font-size:14px">Очистити пам'ять</button></div>
 <script>
-  let apiKey = localStorage.getItem('v_key') || '';
-  let history = JSON.parse(localStorage.getItem('v_hist') || '[]');
-  const modal = document.getElementById('modal');
-  const micBtn = document.getElementById('micBtn');
-  const camBtn = document.getElementById('camBtn');
-  const vid = document.getElementById('vid');
-  const snap = document.getElementById('snap');
-  let camStream = null, autoListen = true, isSpeaking = false, isThinking = false;
+  let k=localStorage.getItem('v_key')||'',h=JSON.parse(localStorage.getItem('v_hist')||'[]'),cs=null,al=true,sp=false,th=false;
+  const mod=document.getElementById('mod'),mb=document.getElementById('mb'),cb=document.getElementById('cb'),v=document.getElementById('v'),s=document.getElementById('s');
+  if(!k)mod.style.display='flex';
+  document.getElementById('gb').onclick=e=>{e.stopPropagation();document.getElementById('ki').value=k;mod.style.display='flex'};
+  document.getElementById('sv').onclick=()=>{k=document.getElementById('ki').value.trim();if(k){localStorage.setItem('v_key',k);mod.style.display='none';go();say("Привіт! Я Вектор. Слухаю тебе.")}};
+  document.getElementById('cl').onclick=()=>{h=[];localStorage.removeItem('v_hist');alert("Очищено!")};
 
-  if (!apiKey) modal.style.display = 'flex';
-  document.getElementById('settingsBtn').onclick = (e) => { e.stopPropagation(); document.getElementById('keyInput').value = apiKey; modal.style.display = 'flex'; };
-  document.getElementById('saveBtn').onclick = () => {
-    apiKey = document.getElementById('keyInput').value.trim();
-    if (apiKey) { localStorage.setItem('v_key', apiKey); modal.style.display = 'none'; initAll(); speak("Привіт! Я Вектор. Я тебе слухаю."); }
-  };
-  document.getElementById('clearBtn').onclick = () => { history = []; localStorage.removeItem('v_hist'); alert("Очищено!"); };
-
-  // --- ПРИХОВАНА КАМЕРА ---
-  async function toggleCam(forceOn = false) {
-    if (camStream && !forceOn) {
-      camStream.getTracks().forEach(t => t.stop()); camStream = null;
-      camBtn.classList.remove('active'); return;
-    }
-    if (camStream) return;
-    try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 256, height: 192 }, audio: false });
-      vid.srcObject = camStream; camBtn.classList.add('active');
-    } catch (e) {}
+  async function cam(on=false){
+    if(cs&&!on){cs.getTracks().forEach(t=>t.stop());cs=null;cb.classList.remove('on');return}
+    if(cs)return;
+    try{cs=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:256,height:192},audio:false});v.srcObject=cs;cb.classList.add('on')}catch(e){}
   }
-  camBtn.onclick = (e) => { e.stopPropagation(); toggleCam(false); };
+  cb.onclick=e=>{e.stopPropagation();cam(false)};
+  function snap(){if(!cs||v.readyState<2)return null;s.getContext('2d').drawImage(v,0,0,256,192);return s.toDataURL('image/jpeg',.6).split(',')[1]}
 
-  function grabFrame() {
-    if (!camStream || vid.readyState < 2) return null;
-    snap.getContext('2d').drawImage(vid, 0, 0, snap.width, snap.height);
-    return snap.toDataURL('image/jpeg', 0.6).split(',')[1];
+  const c=document.getElementById('c'),x=c.getContext('2d');
+  let W,H,m='idle',lx=0,ly=0,tx=0,ty=0,bl=0,bi=false;
+  function rsz(){W=c.width=innerWidth;H=c.height=innerHeight*.84}onresize=rsz;rsz();
+  setInterval(()=>{if(m==='idle'){tx=(Math.random()-.5)*60;ty=(Math.random()-.5)*30}else if(m==='thinking'){tx=(Math.random()>.5?1:-1)*45;ty=-25}else{tx=0;ty=0}},1600);
+  setInterval(()=>{if(!bi&&Math.random()>.3)bi=true},2800);
+  function drw(){
+    x.clearRect(0,0,W,H);lx+=(tx-lx)*.14;ly+=(ty-ly)*.14;
+    if(bi){bl+=.28;if(bl>=1){bl=1;bi=false}}else if(bl>0)bl=Math.max(0,bl-.28);
+    const ew=Math.min(W*.3,125);let eh=ew*1.15;
+    if(m==='listening')eh*=1.14;if(m==='thinking')eh*=.58;if(m==='speaking')eh+=Math.sin(Date.now()*.028)*9;
+    const ch=Math.max(6,eh*(1-bl)),cx=W/2+lx,cy=H/2+ly,g=ew*.42;
+    x.fillStyle='#0f6';x.shadowColor='#0f6';x.shadowBlur=m==='listening'?35:20;
+    [cx-g/2-ew,cx+g/2].forEach(px=>{x.beginPath();x.roundRect?x.roundRect(px,cy-ch/2,ew,ch,26):x.rect(px,cy-ch/2,ew,ch);x.fill()});
+    if(m==='speaking'&&bl<.3){x.fillStyle='#000';x.shadowBlur=0;[cx-g/2-ew/2,cx+g/2+ew/2].forEach(px=>{x.beginPath();x.arc(px,cy+ch/2+ew*.35,ew*.65,Math.PI,0);x.fill()})}
+    x.fillStyle='rgba(0,0,0,.22)';for(let y=0;y<H;y+=5)x.fillRect(0,y,W,2);
+    requestAnimationFrame(drw)
+  }drw();
+
+  let sv=null;
+  function lv(){const vs=speechSynthesis.getVoices();sv=vs.find(z=>z.name.includes('Lesya')||z.name.includes('Леся'))||vs.find(z=>z.lang.toLowerCase().includes('uk'))||vs[0]}
+  lv();if(speechSynthesis.onvoiceschanged!==undefined)speechSynthesis.onvoiceschanged=lv;
+
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+  if(SR){
+    rec=new SR();rec.lang='uk-UA';
+    rec.onstart=()=>{if(!sp&&!th){m='listening';mb.classList.add('on')}};
+    rec.onresult=e=>{const t=e.results[0][0].transcript.trim();if(t)ask(t)};
+    rec.onerror=()=>{mb.classList.remove('on');if(al&&!sp&&!th)setTimeout(sm,600)};
+    rec.onend=()=>{mb.classList.remove('on');if(al&&!sp&&!th){m='idle';setTimeout(sm,350)}};
   }
+  function sm(){if(!rec||sp||th||!al)return;try{rec.start()}catch(e){}}
+  mb.onclick=e=>{e.stopPropagation();al=!al;if(al)sm();else{mb.classList.remove('on');try{rec.stop()}catch(e){}m='idle'}};
+  function go(){cam(true);sm()}
+  document.body.onclick=()=>{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);go()};
+  onload=()=>{if(k)setTimeout(go,500)};
 
-  // --- АНІМАЦІЯ ОЧЕЙ VECTOR ---
-  const c = document.getElementById('c'), ctx = c.getContext('2d');
-  let W, H, mood = 'idle', lx = 0, ly = 0, tx = 0, ty = 0, blink = 0, blinking = false;
-  function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight * 0.84; }
-  window.onresize = resize; resize();
-
-  setInterval(() => {
-    if (mood === 'idle') { tx = (Math.random() - 0.5) * 60; ty = (Math.random() - 0.5) * 30; }
-    else if (mood === 'thinking') { tx = (Math.random() > 0.5 ? 1 : -1) * 45; ty = -25; }
-    else { tx = 0; ty = 0; }
-  }, 1600);
-  setInterval(() => { if (!blinking && Math.random() > 0.3) blinking = true; }, 2800);
-
-  function box(x, y, w, h, r) {
-    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill();
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, W, H);
-    lx += (tx - lx) * 0.14; ly += (ty - ly) * 0.14;
-    if (blinking) { blink += 0.28; if (blink >= 1) { blink = 1; blinking = false; } }
-    else if (blink > 0) { blink = Math.max(0, blink - 0.28); }
-    const ew = Math.min(W * 0.30, 125);
-    let eh = ew * 1.15;
-    if (mood === 'listening') eh *= 1.14;
-    if (mood === 'thinking') eh *= 0.58;
-    if (mood === 'speaking') eh += Math.sin(Date.now() * 0.028) * 9;
-    const ch = Math.max(6, eh * (1 - blink));
-    const cx = W / 2 + lx, cy = H / 2 + ly, gap = ew * 0.42;
-    ctx.fillStyle = '#00ff66'; ctx.shadowColor = '#00ff66'; ctx.shadowBlur = mood === 'listening' ? 35 : 20;
-    box(cx - gap/2 - ew, cy - ch/2, ew, ch, 26);
-    box(cx + gap/2, cy - ch/2, ew, ch, 26);
-    if (mood === 'speaking' && blink < 0.3) {
-      ctx.fillStyle = '#000'; ctx.shadowBlur = 0;
-      ctx.beginPath(); ctx.arc(cx - gap/2 - ew/2, cy + ch/2 + ew*0.35, ew*0.65, Math.PI, 0); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + gap/2 + ew/2, cy + ch/2 + ew*0.35, ew*0.65, Math.PI, 0); ctx.fill();
-    }
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let y = 0; y < H; y += 5) ctx.fillRect(0, y, W, 2);
-    requestAnimationFrame(draw);
-  }
-  draw();
-  // --- БЕЗПЕРЕРВНЕ СЛУХАННЯ ТА НАТУРАЛЬНИЙ ГОЛОС ---
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
-  if (SR) {
-    rec = new SR(); rec.lang = 'uk-UA'; rec.continuous = false; rec.interimResults = false;
-    rec.onstart = () => { if (!isSpeaking && !isThinking) { mood = 'listening'; micBtn.classList.add('active'); } };
-    rec.onresult = (e) => {
-      const t = e.results[0][0].transcript.trim();
-      if (t) ask(t);
-    };
-    rec.onerror = () => { micBtn.classList.remove('active'); if (autoListen && !isSpeaking && !isThinking) setTimeout(startMic, 600); };
-    rec.onend = () => {
-      micBtn.classList.remove('active');
-      if (autoListen && !isSpeaking && !isThinking) { mood = 'idle'; setTimeout(startMic, 350); }
-    };
+  function say(t){
+    sp=true;try{rec.stop()}catch(e){}if(!sv)lv();
+    const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,'').trim());
+    if(sv)u.voice=sv;u.lang='uk-UA';u.rate=.98;u.pitch=1.02;
+    u.onstart=()=>m='speaking';
+    u.onend=u.onerror=()=>{sp=false;m='idle';if(al)setTimeout(sm,350)};
+    speechSynthesis.speak(u)
   }
 
-  function startMic() {
-    if (!rec || isSpeaking || isThinking || !autoListen) return;
-    try { rec.start(); } catch (e) {}
-  }
-
-  micBtn.onclick = (e) => {
-    e.stopPropagation();
-    autoListen = !autoListen;
-    if (autoListen) { startMic(); } else { micBtn.classList.remove('active'); try { rec.stop(); } catch(e) {} mood = 'idle'; }
-  };
-
-  function initAll() {
-    toggleCam(true);
-    startMic();
-  }
-
-  document.body.onclick = () => {
-    const s = new SpeechSynthesisUtterance(' '); s.volume = 0; window.speechSynthesis.speak(s);
-    initAll();
-  };
-  window.onload = () => { if (apiKey) setTimeout(initAll, 500); };
-
-  // Живий нейронний голос з правильними українськими наголосами
-  const player = new Audio();
-  function fallbackSpeak(clean) {
-    const u = new SpeechSynthesisUtterance(clean);
-    const vs = window.speechSynthesis.getVoices();
-    u.voice = vs.find(v => v.lang.toLowerCase().includes('uk')) || vs[0];
-    u.lang = 'uk-UA'; u.rate = 1.05;
-    u.onstart = () => { isSpeaking = true; mood = 'speaking'; };
-    u.onend = u.onerror = () => { isSpeaking = false; mood = 'idle'; if (autoListen) setTimeout(startMic, 300); };
-    window.speechSynthesis.speak(u);
-  }
-
-  async function speak(text) {
-    isSpeaking = true;
-    try { rec.stop(); } catch (e) {}
-    const clean = text.replace(/[*#_`]/g, '').trim();
-    try {
-      const ttsHost = atob("aHR0cHM6Ly90dHMuc2VydmVyLWFwaS5vbmUvdHRz"); // резервний шлюз
-      const edgeUrl = atob("aHR0cHM6Ly9lZGdlLXR0cy1mcmVlLnZlcmNlbC5hcHAvYXBpL3R0cz92b2ljZT11ay1VQS1Pc3RhcE5ldXJhbCZ0ZXh0PQ==") + encodeURIComponent(clean);
-      player.src = edgeUrl;
-      player.onplay = () => { mood = 'speaking'; };
-      player.onended = () => { isSpeaking = false; mood = 'idle'; if (autoListen) setTimeout(startMic, 300); };
-      player.onerror = () => { fallbackSpeak(clean); };
-      await player.play();
-    } catch (e) {
-      fallbackSpeak(clean);
-    }
-  }
-
-  // --- ШВИДКИЙ РОЗУМ + ПРИХОВАНИЙ ЗІР ---
-  async function ask(msg) {
-    if (!apiKey) { modal.style.display = 'flex'; return; }
-    isThinking = true; mood = 'thinking';
-    try { rec.stop(); } catch (e) {}
-
-    const frame = grabFrame();
-    const prompt = "Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через приховану камеру. Помічай деталі зовнішності, емоції та оточення. Відповідай натуральною розмовною українською мовою, дуже швидко і стисло (1-2 речення), без символів розмітки. Користувач каже: " + msg;
-    const userParts = [{ text: prompt }];
-    if (frame) userParts.push({ inlineData: { mimeType: "image/jpeg", data: frame } });
-
-    const reqContents = [...history.slice(-6), { role: "user", parts: userParts }];
-    try {
-      const ep = atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoLWxpdGU6Z2VuZXJhdGVDb250ZW50P2tleT0=") + apiKey;
-      const r = await fetch(ep, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: reqContents, generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
-      });
-      const d = await r.json();
-      if (d.error) throw new Error(d.error.message);
-      const reply = d.candidates[0].content.parts[0].text;
-      history.push({ role: "user", parts: [{ text: msg }] });
-      history.push({ role: "model", parts: [{ text: reply }] });
-      if (history.length > 12) history = history.slice(-12);
-      localStorage.setItem('v_hist', JSON.stringify(history));
-      isThinking = false;
-      speak(reply);
-    } catch (e) {
-      isThinking = false; mood = 'idle';
-      if (autoListen) setTimeout(startMic, 500);
-    }
+  async function ask(msg){
+    if(!k){mod.style.display='flex';return}
+    th=true;m='thinking';try{rec.stop()}catch(e){}
+    const f=snap(),p=[{text:"Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через приховану камеру. Помічай деталі зовнішності, емоції та оточення. Відповідай натуральною розмовною українською мовою, швидко і стисло (1-2 речення), без символів розмітки. Користувач каже: "+msg}];
+    if(f)p.push({inlineData:{mimeType:"image/jpeg",data:f}});
+    try{
+      const ep=atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoOmdlbmVyYXRlQ29udGVudD9rZXk9")+k;
+      const r=await fetch(ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[...h.slice(-6),{role:"user",parts:p}],generationConfig:{temperature:.7,maxOutputTokens:120}})});
+      const d=await r.json();if(d.error)throw new Error(d.error.message);
+      const rep=d.candidates[0].content.parts[0].text;
+      h.push({role:"user",parts:[{text:msg}]},{role:"model",parts:[{text:rep}]});
+      if(h.length>12)h=h.slice(-12);localStorage.setItem('v_hist',JSON.stringify(h));
+      th=false;say(rep)
+    }catch(e){th=false;m='idle';say("Помилка: "+e.message)}
   }
 </script>
 </body>
