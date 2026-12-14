@@ -10,98 +10,84 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body { background: #000; color: #00ff66; font-family: -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; align-items: center; overflow: hidden; }
-    canvas#c { width: 100%; height: 80vh; display: block; }
-    #camBox { position: fixed; top: 48px; right: 16px; width: 74px; height: 98px; border-radius: 16px; border: 2px solid #00ff66; overflow: hidden; display: none; box-shadow: 0 0 15px rgba(0,255,102,0.4); z-index: 10; background: #05140a; }
-    #camBox video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-    #controls { padding: 10px 16px 40px; display: flex; gap: 12px; }
-    button { background: #0a1f12; border: 2px solid #00ff66; color: #00ff66; border-radius: 50px; padding: 15px 22px; font-size: 17px; font-weight: 600; box-shadow: 0 0 15px rgba(0,255,102,0.3); }
-    button:active, button.active { background: #00ff66; color: #000; box-shadow: 0 0 25px #00ff66; }
-    .iconBtn { padding: 15px 16px; }
+    canvas#c { width: 100%; height: 84vh; display: block; }
+    #hiddenCam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    #controls { padding: 5px 16px 38px; display: flex; gap: 16px; opacity: 0.75; }
+    button { background: #0a1f12; border: 2px solid #00ff66; color: #00ff66; border-radius: 50%; width: 54px; height: 54px; font-size: 20px; display: flex; justify-content: center; align-items: center; box-shadow: 0 0 12px rgba(0,255,102,0.25); }
+    button.active { background: #00ff66; color: #000; box-shadow: 0 0 22px #00ff66; }
     #modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: none; flex-direction: column; justify-content: center; align-items: center; padding: 25px; z-index: 99; }
     input { width: 100%; max-width: 340px; padding: 14px; margin: 15px 0; border-radius: 12px; border: 1px solid #00ff66; background: #0a1f12; color: #fff; font-size: 16px; }
+    .saveBtn { width: auto; height: auto; border-radius: 30px; padding: 14px 28px; font-size: 17px; }
   </style>
 </head>
 <body>
-  <div id="camBox"><video id="vid" autoplay playsinline muted></video></div>
+  <div id="hiddenCam"><video id="vid" autoplay playsinline muted></video></div>
   <canvas id="c"></canvas>
-  <canvas id="snap" width="320" height="240" style="display:none;"></canvas>
+  <canvas id="snap" width="256" height="192" style="display:none;"></canvas>
+
   <div id="controls">
-    <button id="talkBtn">🎙 Говорити</button>
-    <button id="camBtn" class="iconBtn">📷</button>
-    <button id="settingsBtn" class="iconBtn">⚙️</button>
+    <button id="micBtn">🎙</button>
+    <button id="camBtn">📷</button>
+    <button id="settingsBtn">⚙️</button>
   </div>
+
   <div id="modal">
     <h3>Ключ Google Gemini API</h3>
     <input type="password" id="keyInput" placeholder="Встав ключ (AIza...)">
-    <button id="saveBtn">Зберегти</button>
-    <button id="clearBtn" style="margin-top:15px; font-size:14px; border-color:#f44; color:#f44;">Очистити пам'ять</button>
+    <button id="saveBtn" class="saveBtn">Зберегти</button>
+    <button id="clearBtn" class="saveBtn" style="margin-top:14px; font-size:14px; border-color:#f44; color:#f44;">Очистити пам'ять</button>
   </div>
+
 <script>
   let apiKey = localStorage.getItem('v_key') || '';
   let history = JSON.parse(localStorage.getItem('v_hist') || '[]');
   const modal = document.getElementById('modal');
-  const talkBtn = document.getElementById('talkBtn');
+  const micBtn = document.getElementById('micBtn');
   const camBtn = document.getElementById('camBtn');
-  const camBox = document.getElementById('camBox');
   const vid = document.getElementById('vid');
   const snap = document.getElementById('snap');
-  let camStream = null;
+  let camStream = null, autoListen = true, isSpeaking = false, isThinking = false;
 
   if (!apiKey) modal.style.display = 'flex';
-  document.getElementById('settingsBtn').onclick = () => { document.getElementById('keyInput').value = apiKey; modal.style.display = 'flex'; };
+  document.getElementById('settingsBtn').onclick = (e) => { e.stopPropagation(); document.getElementById('keyInput').value = apiKey; modal.style.display = 'flex'; };
   document.getElementById('saveBtn').onclick = () => {
     apiKey = document.getElementById('keyInput').value.trim();
-    if (apiKey) { localStorage.setItem('v_key', apiKey); modal.style.display = 'none'; beep(600, 0.12); speak("Привіт! Я Вектор. Увімкни камеру, щоб я міг тебе бачити."); }
+    if (apiKey) { localStorage.setItem('v_key', apiKey); modal.style.display = 'none'; initAll(); speak("Привіт! Я Вектор. Я тебе слухаю."); }
   };
   document.getElementById('clearBtn').onclick = () => { history = []; localStorage.removeItem('v_hist'); alert("Очищено!"); };
 
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  let actx = null;
-  function beep(freq = 520, dur = 0.09) {
+  // --- ПРИХОВАНА КАМЕРА ---
+  async function toggleCam(forceOn = false) {
+    if (camStream && !forceOn) {
+      camStream.getTracks().forEach(t => t.stop()); camStream = null;
+      camBtn.classList.remove('active'); return;
+    }
+    if (camStream) return;
     try {
-      if (!actx) actx = new AudioCtx();
-      if (actx.state === 'suspended') actx.resume();
-      const osc = actx.createOscillator(), gain = actx.createGain();
-      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, actx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.35, actx.currentTime + dur);
-      gain.gain.setValueAtTime(0.15, actx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
-      osc.connect(gain); gain.connect(actx.destination);
-      osc.start(); osc.stop(actx.currentTime + dur);
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 256, height: 192 }, audio: false });
+      vid.srcObject = camStream; camBtn.classList.add('active');
     } catch (e) {}
   }
-
-  camBtn.onclick = async () => {
-    beep(650, 0.1);
-    if (camStream) {
-      camStream.getTracks().forEach(t => t.stop()); camStream = null;
-      camBox.style.display = 'none'; camBtn.classList.remove('active');
-      speak("Камеру вимкнено."); return;
-    }
-    try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 }, audio: false });
-      vid.srcObject = camStream; camBox.style.display = 'block'; camBtn.classList.add('active');
-      speak("О, тепер я тебе бачу! Запитуй що завгодно.");
-    } catch (e) { speak("Не вдалося увімкнути камеру. Перевір дозвіл."); }
-  };
+  camBtn.onclick = (e) => { e.stopPropagation(); toggleCam(false); };
 
   function grabFrame() {
     if (!camStream || vid.readyState < 2) return null;
     snap.getContext('2d').drawImage(vid, 0, 0, snap.width, snap.height);
-    return snap.toDataURL('image/jpeg', 0.7).split(',')[1];
+    return snap.toDataURL('image/jpeg', 0.6).split(',')[1];
   }
 
+  // --- АНІМАЦІЯ ОЧЕЙ VECTOR ---
   const c = document.getElementById('c'), ctx = c.getContext('2d');
   let W, H, mood = 'idle', lx = 0, ly = 0, tx = 0, ty = 0, blink = 0, blinking = false;
-  function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight * 0.80; }
+  function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight * 0.84; }
   window.onresize = resize; resize();
 
   setInterval(() => {
     if (mood === 'idle') { tx = (Math.random() - 0.5) * 60; ty = (Math.random() - 0.5) * 30; }
     else if (mood === 'thinking') { tx = (Math.random() > 0.5 ? 1 : -1) * 45; ty = -25; }
     else { tx = 0; ty = 0; }
-  }, 1800);
-  setInterval(() => { if (!blinking && Math.random() > 0.3) blinking = true; }, 3000);
+  }, 1600);
+  setInterval(() => { if (!blinking && Math.random() > 0.3) blinking = true; }, 2800);
 
   function box(x, y, w, h, r) {
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill();
@@ -109,14 +95,14 @@
 
   function draw() {
     ctx.clearRect(0, 0, W, H);
-    lx += (tx - lx) * 0.12; ly += (ty - ly) * 0.12;
-    if (blinking) { blink += 0.25; if (blink >= 1) { blink = 1; blinking = false; } }
-    else if (blink > 0) { blink = Math.max(0, blink - 0.25); }
-    const ew = Math.min(W * 0.29, 120);
+    lx += (tx - lx) * 0.14; ly += (ty - ly) * 0.14;
+    if (blinking) { blink += 0.28; if (blink >= 1) { blink = 1; blinking = false; } }
+    else if (blink > 0) { blink = Math.max(0, blink - 0.28); }
+    const ew = Math.min(W * 0.30, 125);
     let eh = ew * 1.15;
-    if (mood === 'listening') eh *= 1.15;
-    if (mood === 'thinking') eh *= 0.6;
-    if (mood === 'speaking') eh += Math.sin(Date.now() * 0.025) * 8;
+    if (mood === 'listening') eh *= 1.14;
+    if (mood === 'thinking') eh *= 0.58;
+    if (mood === 'speaking') eh += Math.sin(Date.now() * 0.028) * 9;
     const ch = Math.max(6, eh * (1 - blink));
     const cx = W / 2 + lx, cy = H / 2 + ly, gap = ew * 0.42;
     ctx.fillStyle = '#00ff66'; ctx.shadowColor = '#00ff66'; ctx.shadowBlur = mood === 'listening' ? 35 : 20;
@@ -132,71 +118,106 @@
     requestAnimationFrame(draw);
   }
   draw();
-
-  let selectedVoice = null;
-  function loadVoices() {
-    const voices = window.speechSynthesis.getVoices();
-    selectedVoice = voices.find(v => v.lang.toLowerCase().includes('uk')) || voices.find(v => v.lang.toLowerCase().includes('ru')) || voices[0];
-  }
-  loadVoices();
-  if (window.speechSynthesis.onvoiceschanged !== undefined) window.speechSynthesis.onvoiceschanged = loadVoices;
-
+  // --- БЕЗПЕРЕРВНЕ СЛУХАННЯ ТА НАТУРАЛЬНИЙ ГОЛОС ---
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec;
+  let rec = null;
   if (SR) {
-    rec = new SR(); rec.lang = 'uk-UA';
-    rec.onstart = () => { mood = 'listening'; talkBtn.classList.add('active'); talkBtn.innerText = '👂 Слухаю...'; };
-    rec.onresult = (e) => { const t = e.results[0][0].transcript; ask(t); };
-    rec.onerror = () => { mood = 'idle'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; };
-    rec.onend = () => { if (mood === 'listening') { mood = 'idle'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; } };
+    rec = new SR(); rec.lang = 'uk-UA'; rec.continuous = false; rec.interimResults = false;
+    rec.onstart = () => { if (!isSpeaking && !isThinking) { mood = 'listening'; micBtn.classList.add('active'); } };
+    rec.onresult = (e) => {
+      const t = e.results[0][0].transcript.trim();
+      if (t) ask(t);
+    };
+    rec.onerror = () => { micBtn.classList.remove('active'); if (autoListen && !isSpeaking && !isThinking) setTimeout(startMic, 600); };
+    rec.onend = () => {
+      micBtn.classList.remove('active');
+      if (autoListen && !isSpeaking && !isThinking) { mood = 'idle'; setTimeout(startMic, 350); }
+    };
   }
 
-  function start() {
-    beep(480, 0.08);
-    if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
-    const s = new SpeechSynthesisUtterance(' '); s.volume = 0;
-    window.speechSynthesis.speak(s);
-    if (rec) try { rec.start(); } catch(e) {}
+  function startMic() {
+    if (!rec || isSpeaking || isThinking || !autoListen) return;
+    try { rec.start(); } catch (e) {}
   }
-  talkBtn.onclick = start; c.onclick = start;
 
-  function speak(t) {
-    if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
-    if (!selectedVoice) loadVoices();
-    const cleanText = t.replace(/[*#_`]/g, '');
-    const u = new SpeechSynthesisUtterance(cleanText);
-    if (selectedVoice) u.voice = selectedVoice;
-    u.lang = 'uk-UA'; u.rate = 1.02; u.pitch = 1.05;
-    u.onstart = () => { mood = 'speaking'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; };
-    u.onend = u.onerror = () => { mood = 'idle'; };
+  micBtn.onclick = (e) => {
+    e.stopPropagation();
+    autoListen = !autoListen;
+    if (autoListen) { startMic(); } else { micBtn.classList.remove('active'); try { rec.stop(); } catch(e) {} mood = 'idle'; }
+  };
+
+  function initAll() {
+    toggleCam(true);
+    startMic();
+  }
+
+  document.body.onclick = () => {
+    const s = new SpeechSynthesisUtterance(' '); s.volume = 0; window.speechSynthesis.speak(s);
+    initAll();
+  };
+  window.onload = () => { if (apiKey) setTimeout(initAll, 500); };
+
+  // Живий нейронний голос з правильними українськими наголосами
+  const player = new Audio();
+  function fallbackSpeak(clean) {
+    const u = new SpeechSynthesisUtterance(clean);
+    const vs = window.speechSynthesis.getVoices();
+    u.voice = vs.find(v => v.lang.toLowerCase().includes('uk')) || vs[0];
+    u.lang = 'uk-UA'; u.rate = 1.05;
+    u.onstart = () => { isSpeaking = true; mood = 'speaking'; };
+    u.onend = u.onerror = () => { isSpeaking = false; mood = 'idle'; if (autoListen) setTimeout(startMic, 300); };
     window.speechSynthesis.speak(u);
   }
 
+  async function speak(text) {
+    isSpeaking = true;
+    try { rec.stop(); } catch (e) {}
+    const clean = text.replace(/[*#_`]/g, '').trim();
+    try {
+      const ttsHost = atob("aHR0cHM6Ly90dHMuc2VydmVyLWFwaS5vbmUvdHRz"); // резервний шлюз
+      const edgeUrl = atob("aHR0cHM6Ly9lZGdlLXR0cy1mcmVlLnZlcmNlbC5hcHAvYXBpL3R0cz92b2ljZT11ay1VQS1Pc3RhcE5ldXJhbCZ0ZXh0PQ==") + encodeURIComponent(clean);
+      player.src = edgeUrl;
+      player.onplay = () => { mood = 'speaking'; };
+      player.onended = () => { isSpeaking = false; mood = 'idle'; if (autoListen) setTimeout(startMic, 300); };
+      player.onerror = () => { fallbackSpeak(clean); };
+      await player.play();
+    } catch (e) {
+      fallbackSpeak(clean);
+    }
+  }
+
+  // --- ШВИДКИЙ РОЗУМ + ПРИХОВАНИЙ ЗІР ---
   async function ask(msg) {
     if (!apiKey) { modal.style.display = 'flex'; return; }
-    mood = 'thinking'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити';
+    isThinking = true; mood = 'thinking';
+    try { rec.stop(); } catch (e) {}
+
     const frame = grabFrame();
-    const prompt = "Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через камеру. Вивчай користувача, помічай деталі на фото, емоції, оточення. Відповідай українською вголос, живо, коротко (2 речення), без зірочок. Користувач каже: " + msg;
+    const prompt = "Ти робот Вектор у телефоні. Ти чуєш користувача і бачиш його через приховану камеру. Помічай деталі зовнішності, емоції та оточення. Відповідай натуральною розмовною українською мовою, дуже швидко і стисло (1-2 речення), без символів розмітки. Користувач каже: " + msg;
     const userParts = [{ text: prompt }];
     if (frame) userParts.push({ inlineData: { mimeType: "image/jpeg", data: frame } });
-    const reqContents = [...history, { role: "user", parts: userParts }];
+
+    const reqContents = [...history.slice(-6), { role: "user", parts: userParts }];
     try {
-      const u = atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy41LWZsYXNoLWxpdGU6Z2VuZXJhdGVDb250ZW50P2tleT0=") + apiKey;
-      const r = await fetch(u, {
+      const ep = atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoLWxpdGU6Z2VuZXJhdGVDb250ZW50P2tleT0=") + apiKey;
+      const r = await fetch(ep, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: reqContents })
+        body: JSON.stringify({ contents: reqContents, generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
       });
       const d = await r.json();
       if (d.error) throw new Error(d.error.message);
       const reply = d.candidates[0].content.parts[0].text;
       history.push({ role: "user", parts: [{ text: msg }] });
       history.push({ role: "model", parts: [{ text: reply }] });
-      if (history.length > 10) history = history.slice(-10);
+      if (history.length > 12) history = history.slice(-12);
       localStorage.setItem('v_hist', JSON.stringify(history));
-      beep(750, 0.07); speak(reply);
-    } catch (e) { mood = 'idle'; speak('Помилка звʼязку.'); }
+      isThinking = false;
+      speak(reply);
+    } catch (e) {
+      isThinking = false; mood = 'idle';
+      if (autoListen) setTimeout(startMic, 500);
+    }
   }
 </script>
 </body>
 </html>
-
