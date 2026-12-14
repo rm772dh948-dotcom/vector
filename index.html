@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Вектор">
+  <title>Вектор — ШІ Помічник</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background-color: #000000;
+      color: #00ff66;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 65vh;
+      touch-action: manipulation;
+    }
+    #status-bar {
+      width: 90%;
+      text-align: center;
+      font-size: 16px;
+      color: #88ffbb;
+      min-height: 60px;
+      max-height: 18vh;
+      overflow-y: auto;
+      padding: 8px;
+      line-height: 1.4;
+      opacity: 0.9;
+    }
+    #controls {
+      width: 100%;
+      padding: 15px 20px 35px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 15px;
+    }
+    button {
+      background: #0a1f12;
+      border: 2px solid #00ff66;
+      color: #00ff66;
+      border-radius: 50px;
+      padding: 16px 32px;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 0 15px rgba(0, 255, 102, 0.3);
+      transition: all 0.2s;
+    }
+    button:active { transform: scale(0.95); background: #00ff66; color: #000; }
+    button.listening {
+      background: #00ff66;
+      color: #000000;
+      box-shadow: 0 0 25px rgba(0, 255, 102, 0.8);
+    }
+    #settings-btn {
+      padding: 14px 18px;
+      font-size: 16px;
+      opacity: 0.6;
+    }
+    #api-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.95);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 25px;
+      z-index: 100;
+    }
+    #api-modal input {
+      width: 100%;
+      max-width: 350px;
+      padding: 14px;
+      margin: 15px 0;
+      border-radius: 12px;
+      border: 1px solid #00ff66;
+      background: #0a1f12;
+      color: #fff;
+      font-size: 16px;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="eyesCanvas"></canvas>
+
+  <div id="status-bar">Натисни на екран або кнопку, щоб поговорити</div>
+
+  <div id="controls">
+    <button id="talkBtn">🎙 Говорити</button>
+    <button id="settingsBtn">⚙️</button>
+  </div>
+
+  <div id="api-modal">
+    <h3 style="margin-bottom: 10px; text-align: center;">Ключ Google Gemini API</h3>
+    <p style="font-size: 13px; color: #aaa; text-align: center;">Отримай безкоштовно на https://google.com</p>
+    <input type="password" id="apiKeyInput" placeholder="Встав API ключ сюди (AIza...)">
+    <button id="saveKeyBtn">Зберегти та запустити</button>
+    <button id="clearMemBtn" style="margin-top: 15px; font-size: 13px; padding: 10px 20px; border-color: #ff4444; color: #ff4444;">Очистити пам'ять Вектора</button>
+  </div>
+
+<script>
+  // --- НАЛАШТУВАННЯ ТА ПАМ'ЯТЬ ---
+  let apiKey = localStorage.getItem('vector_gemini_key') || '';
+  let chatHistory = JSON.parse(localStorage.getItem('vector_history') || '[]');
+  
+  const SYSTEM_PROMPT = "Ти — робот-помічник на ім'я Вектор, який живе у телефоні. Відповідай українською мовою, лаконічно, дружелюбно, з легким гумором, як розумний кібер-компаньйон. Не використовуй зірочки, решітки та складне форматування, бо твій текст одразу озвучується голосом.";
+
+  const modal = document.getElementById('api-modal');
+  const apiKeyInput = document.getElementById('apiKeyInput');
+  const statusBar = document.getElementById('status-bar');
+  const talkBtn = document.getElementById('talkBtn');
+
+  if (!apiKey) modal.style.display = 'flex';
+
+  document.getElementById('settingsBtn').onclick = () => {
+    apiKeyInput.value = apiKey;
+    modal.style.display = 'flex';
+  };
+
+  document.getElementById('saveKeyBtn').onclick = () => {
+    const val = apiKeyInput.value.trim();
+    if (val) {
+      apiKey = val;
+      localStorage.setItem('vector_gemini_key', apiKey);
+      modal.style.display = 'none';
+      speak("Привіт! Я Вектор. Готовий до роботи.");
+    }
+  };
+
+  document.getElementById('clearMemBtn').onclick = () => {
+    chatHistory = [];
+    localStorage.removeItem('vector_history');
+    alert("Пам'ять очищено!");
+  };
+
+  // --- АНІМАЦІЯ ОЧЕЙ VECTOR (CANVAS) ---
+  const canvas = document.getElementById('eyesCanvas');
+  const ctx = canvas.getContext('2d');
+  let width, height;
+
+  function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight * 0.65;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Стани: 'idle', 'listening', 'thinking', 'speaking'
+  let mood = 'idle';
+  let lookX = 0, lookY = 0, targetLookX = 0, targetLookY = 0;
+  let blinkAmount = 0; // 0 = відкриті, 1 = закриті
+  let isBlinking = false;
+  let speakPulse = 0;
+
+  // Випадковий рух очей та моргання
+  setInterval(() => {
+    if (mood === 'idle') {
+      targetLookX = (Math.random() - 0.5) * 60;
+      targetLookY = (Math.random() - 0.5) * 30;
+    } else if (mood === 'thinking') {
+      targetLookX = (Math.random() > 0.5 ? 1 : -1) * 45;
+      targetLookY = -25;
+    } else {
+      targetLookX = 0;
+      targetLookY = 0;
+    }
+  }, 2000);
+
+  setInterval(() => {
+    if (!isBlinking && Math.random() > 0.3) {
+      isBlinking = true;
+    }
+  }, 3200);
+
+  function drawRoundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function renderEyes() {
+    ctx.clearRect(0, 0, width, height);
+
+    // Плавний рух погляду
+    lookX += (targetLookX - lookX) * 0.1;
+    lookY += (targetLookY - lookY) * 0.1;
+
+    // Логіка моргання
+    if (isBlinking) {
+      blinkAmount += 0.22;
+      if (blinkAmount >= 1) {
+        blinkAmount = 1;
+        isBlinking = false;
+      }
+    } else if (blinkAmount > 0) {
+      blinkAmount -= 0.22;
+      if (blinkAmount < 0) blinkAmount = 0;
+    }
+
+    const baseW = Math.min(width * 0.28, 120);
+    let baseH = baseW * 1.15;
+    const gap = baseW * 0.45;
+
+    if (mood === 'listening') {
+      baseH *= 1.12; // Широко розкриті очі (увага)
+    } else if (mood === 'thinking') {
+      baseH *= 0.65; // Примружені очі (думає)
+    } else if (mood === 'speaking') {
+      speakPulse = Math.sin(Date.now() * 0.02) * 6;
+      baseH += speakPulse;
+    }
+
+    const currentH = Math.max(6, baseH * (1 - blinkAmount));
+    const radius = Math.min(28, currentH / 2);
+
+    const centerX = width / 2 + lookX;
+    const centerY = height / 2 + lookY;
+
+    // Неонове світіння як у Vector
+    ctx.fillStyle = '#00ff66';
+    ctx.shadowColor = '#00ff66';
+    ctx.shadowBlur = mood === 'listening' ? 35 : 20;
+
+    // Ліве око
+    const leftX = centerX - gap / 2 - baseW;
+    const eyeY = centerY - currentH / 2;
+    drawRoundedRect(leftX, eyeY, baseW, currentH, radius);
+
+    // Праве око
+    const rightX = centerX + gap / 2;
+    drawRoundedRect(rightX, eyeY, baseW, currentH, radius);
+
+    // Ефект «усмішки» очима під час розмови (нижнє підрізання)
+    if (mood === 'speaking' && blinkAmount < 0.3) {
+      ctx.fillStyle = '#000000';
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(leftX + baseW / 2, eyeY + currentH + baseW * 0.35, baseW * 0.65, Math.PI, 0);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(rightX + baseW / 2, eyeY + currentH + baseW * 0.35, baseW * 0.65, Math.PI, 0);
+      ctx.fill();
+    }
+
+    // Горизонтальні скан-лінії як на OLED екрані Vector
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    for (let y = 0; y < height; y += 5) {
+      ctx.fillRect(0, y, width, 2);
+    }
+
+    requestAnimationFrame(renderEyes);
+  }
+  renderEyes();
+
+  // --- ГОЛОС ТА РОЗПІЗНАВАННЯ (WEB SPEECH API) ---
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition;
+
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.lang = 'uk-UA';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      mood = 'listening';
+      talkBtn.classList.add('listening');
+      talkBtn.innerText = '👂 Слухаю...';
+      statusBar.innerText = 'Говори, я слухаю...';
+    };
+
+    recognition.onresult = (event) => {
+      const userText = event.results[0][0].transcript;
+      statusBar.innerText = 'Ви: ' + userText;
+      askGemini(userText);
+    };
+
+    recognition.onerror = (event) => {
+      mood = 'idle';
+      resetBtn();
+      statusBar.innerText = 'Не розчув. Натисни ще раз (' + event.error + ')';
+    };
+
+    recognition.onend = () => {
+      if (mood === 'listening') {
+        mood = 'idle';
+        resetBtn();
+      }
+    };
+  } else {
+    statusBar.innerText = 'Ваш браузер не підтримує голосовий ввід. Відкрийте у Safari.';
+  }
+
+  function resetBtn() {
+    talkBtn.classList.remove('listening');
+    talkBtn.innerText = '🎙 Говорити';
+  }
+
+  function startListening() {
+    window.speechSynthesis.cancel(); // Зупинити поточну мову, якщо перебили
+    if (recognition) {
+      try { recognition.start(); } catch (e) {}
+    }
+  }
+
+  talkBtn.onclick = startListening;
+  canvas.onclick = startListening;
+
+  function speak(text) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'uk-UA';
