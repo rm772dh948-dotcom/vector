@@ -6,331 +6,139 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Вектор">
-  <title>Вектор — ШІ Помічник</title>
+  <title>Вектор</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body {
-      background-color: #000000;
-      color: #00ff66;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      height: 100vh;
-      width: 100vw;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-    }
-    canvas {
-      display: block;
-      width: 100%;
-      height: 65vh;
-      touch-action: manipulation;
-    }
-    #status-bar {
-      width: 90%;
-      text-align: center;
-      font-size: 16px;
-      color: #88ffbb;
-      min-height: 60px;
-      max-height: 18vh;
-      overflow-y: auto;
-      padding: 8px;
-      line-height: 1.4;
-      opacity: 0.9;
-    }
-    #controls {
-      width: 100%;
-      padding: 15px 20px 35px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 15px;
-    }
-    button {
-      background: #0a1f12;
-      border: 2px solid #00ff66;
-      color: #00ff66;
-      border-radius: 50px;
-      padding: 16px 32px;
-      font-size: 18px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 0 15px rgba(0, 255, 102, 0.3);
-      transition: all 0.2s;
-    }
-    button:active { transform: scale(0.95); background: #00ff66; color: #000; }
-    button.listening {
-      background: #00ff66;
-      color: #000000;
-      box-shadow: 0 0 25px rgba(0, 255, 102, 0.8);
-    }
-    #settings-btn {
-      padding: 14px 18px;
-      font-size: 16px;
-      opacity: 0.6;
-    }
-    #api-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.95);
-      display: none;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      padding: 25px;
-      z-index: 100;
-    }
-    #api-modal input {
-      width: 100%;
-      max-width: 350px;
-      padding: 14px;
-      margin: 15px 0;
-      border-radius: 12px;
-      border: 1px solid #00ff66;
-      background: #0a1f12;
-      color: #fff;
-      font-size: 16px;
-    }
+    body { background: #000; color: #00ff66; font-family: -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; align-items: center; overflow: hidden; }
+    canvas { width: 100%; height: 62vh; display: block; }
+    #status { width: 90%; text-align: center; font-size: 16px; color: #88ffbb; min-height: 55px; max-height: 18vh; overflow-y: auto; padding: 5px; }
+    #controls { padding: 15px 20px 35px; display: flex; gap: 15px; }
+    button { background: #0a1f12; border: 2px solid #00ff66; color: #00ff66; border-radius: 50px; padding: 15px 30px; font-size: 18px; font-weight: 600; box-shadow: 0 0 15px rgba(0,255,102,0.3); }
+    button:active, button.active { background: #00ff66; color: #000; box-shadow: 0 0 25px #00ff66; }
+    #settingsBtn { padding: 15px 18px; }
+    #modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: none; flex-direction: column; justify-content: center; align-items: center; padding: 25px; z-index: 99; }
+    input { width: 100%; max-width: 340px; padding: 14px; margin: 15px 0; border-radius: 12px; border: 1px solid #00ff66; background: #0a1f12; color: #fff; font-size: 16px; }
   </style>
 </head>
 <body>
-
-  <canvas id="eyesCanvas"></canvas>
-
-  <div id="status-bar">Натисни на екран або кнопку, щоб поговорити</div>
-
+  <canvas id="c"></canvas>
+  <div id="status">Натисни на екран або кнопку, щоб поговорити</div>
   <div id="controls">
     <button id="talkBtn">🎙 Говорити</button>
     <button id="settingsBtn">⚙️</button>
   </div>
-
-  <div id="api-modal">
-    <h3 style="margin-bottom: 10px; text-align: center;">Ключ Google Gemini API</h3>
-    <p style="font-size: 13px; color: #aaa; text-align: center;">Отримай безкоштовно на https://google.com</p>
-    <input type="password" id="apiKeyInput" placeholder="Встав API ключ сюди (AIza...)">
-    <button id="saveKeyBtn">Зберегти та запустити</button>
-    <button id="clearMemBtn" style="margin-top: 15px; font-size: 13px; padding: 10px 20px; border-color: #ff4444; color: #ff4444;">Очистити пам'ять Вектора</button>
+  <div id="modal">
+    <h3>Ключ Google Gemini API</h3>
+    <input type="password" id="keyInput" placeholder="Встав ключ (AIza...)">
+    <button id="saveBtn">Зберегти</button>
+    <button id="clearBtn" style="margin-top:15px; font-size:14px; border-color:#f44; color:#f44;">Очистити пам'ять</button>
   </div>
 
 <script>
-  // --- НАЛАШТУВАННЯ ТА ПАМ'ЯТЬ ---
-  let apiKey = localStorage.getItem('vector_gemini_key') || '';
-  let chatHistory = JSON.parse(localStorage.getItem('vector_history') || '[]');
-  
-  const SYSTEM_PROMPT = "Ти — робот-помічник на ім'я Вектор, який живе у телефоні. Відповідай українською мовою, лаконічно, дружелюбно, з легким гумором, як розумний кібер-компаньйон. Не використовуй зірочки, решітки та складне форматування, бо твій текст одразу озвучується голосом.";
-
-  const modal = document.getElementById('api-modal');
-  const apiKeyInput = document.getElementById('apiKeyInput');
-  const statusBar = document.getElementById('status-bar');
+  let apiKey = localStorage.getItem('v_key') || '';
+  let history = JSON.parse(localStorage.getItem('v_hist') || '[]');
+  const modal = document.getElementById('modal');
+  const status = document.getElementById('status');
   const talkBtn = document.getElementById('talkBtn');
 
   if (!apiKey) modal.style.display = 'flex';
-
-  document.getElementById('settingsBtn').onclick = () => {
-    apiKeyInput.value = apiKey;
-    modal.style.display = 'flex';
+  document.getElementById('settingsBtn').onclick = () => { document.getElementById('keyInput').value = apiKey; modal.style.display = 'flex'; };
+  document.getElementById('saveBtn').onclick = () => {
+    apiKey = document.getElementById('keyInput').value.trim();
+    if (apiKey) { localStorage.setItem('v_key', apiKey); modal.style.display = 'none'; speak("Привіт! Я Вектор. Готовий до роботи."); }
   };
+  document.getElementById('clearBtn').onclick = () => { history = []; localStorage.removeItem('v_hist'); alert("Очищено!"); };
 
-  document.getElementById('saveKeyBtn').onclick = () => {
-    const val = apiKeyInput.value.trim();
-    if (val) {
-      apiKey = val;
-      localStorage.setItem('vector_gemini_key', apiKey);
-      modal.style.display = 'none';
-      speak("Привіт! Я Вектор. Готовий до роботи.");
-    }
-  };
-
-  document.getElementById('clearMemBtn').onclick = () => {
-    chatHistory = [];
-    localStorage.removeItem('vector_history');
-    alert("Пам'ять очищено!");
-  };
-
-  // --- АНІМАЦІЯ ОЧЕЙ VECTOR (CANVAS) ---
-  const canvas = document.getElementById('eyesCanvas');
-  const ctx = canvas.getContext('2d');
-  let width, height;
-
-  function resize() {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight * 0.65;
-  }
-  window.addEventListener('resize', resize);
-  resize();
-
-  // Стани: 'idle', 'listening', 'thinking', 'speaking'
-  let mood = 'idle';
-  let lookX = 0, lookY = 0, targetLookX = 0, targetLookY = 0;
-  let blinkAmount = 0; // 0 = відкриті, 1 = закриті
-  let isBlinking = false;
-  let speakPulse = 0;
-
-  // Випадковий рух очей та моргання
-  setInterval(() => {
-    if (mood === 'idle') {
-      targetLookX = (Math.random() - 0.5) * 60;
-      targetLookY = (Math.random() - 0.5) * 30;
-    } else if (mood === 'thinking') {
-      targetLookX = (Math.random() > 0.5 ? 1 : -1) * 45;
-      targetLookY = -25;
-    } else {
-      targetLookX = 0;
-      targetLookY = 0;
-    }
-  }, 2000);
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  let W, H, mood = 'idle', lx = 0, ly = 0, tx = 0, ty = 0, blink = 0, blinking = false;
+  function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight * 0.62; }
+  window.onresize = resize; resize();
 
   setInterval(() => {
-    if (!isBlinking && Math.random() > 0.3) {
-      isBlinking = true;
-    }
-  }, 3200);
+    if (mood === 'idle') { tx = (Math.random() - 0.5) * 60; ty = (Math.random() - 0.5) * 30; }
+    else if (mood === 'thinking') { tx = (Math.random() > 0.5 ? 1 : -1) * 45; ty = -25; }
+    else { tx = 0; ty = 0; }
+  }, 1800);
+  setInterval(() => { if (!blinking && Math.random() > 0.3) blinking = true; }, 3000);
 
-  function drawRoundedRect(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-    ctx.fill();
+  function box(x, y, w, h, r) {
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill();
   }
 
-  function renderEyes() {
-    ctx.clearRect(0, 0, width, height);
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    lx += (tx - lx) * 0.12; ly += (ty - ly) * 0.12;
+    if (blinking) { blink += 0.25; if (blink >= 1) { blink = 1; blinking = false; } }
+    else if (blink > 0) { blink = Math.max(0, blink - 0.25); }
 
-    // Плавний рух погляду
-    lookX += (targetLookX - lookX) * 0.1;
-    lookY += (targetLookY - lookY) * 0.1;
+    const ew = Math.min(W * 0.28, 115);
+    let eh = ew * 1.15;
+    if (mood === 'listening') eh *= 1.15;
+    if (mood === 'thinking') eh *= 0.6;
+    if (mood === 'speaking') eh += Math.sin(Date.now() * 0.025) * 7;
 
-    // Логіка моргання
-    if (isBlinking) {
-      blinkAmount += 0.22;
-      if (blinkAmount >= 1) {
-        blinkAmount = 1;
-        isBlinking = false;
-      }
-    } else if (blinkAmount > 0) {
-      blinkAmount -= 0.22;
-      if (blinkAmount < 0) blinkAmount = 0;
+    const ch = Math.max(6, eh * (1 - blink));
+    const cx = W / 2 + lx, cy = H / 2 + ly, gap = ew * 0.42;
+
+    ctx.fillStyle = '#00ff66'; ctx.shadowColor = '#00ff66'; ctx.shadowBlur = mood === 'listening' ? 35 : 20;
+    box(cx - gap/2 - ew, cy - ch/2, ew, ch, 26);
+    box(cx + gap/2, cy - ch/2, ew, ch, 26);
+
+    if (mood === 'speaking' && blink < 0.3) {
+      ctx.fillStyle = '#000'; ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(cx - gap/2 - ew/2, cy + ch/2 + ew*0.35, ew*0.65, Math.PI, 0); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + gap/2 + ew/2, cy + ch/2 + ew*0.35, ew*0.65, Math.PI, 0); ctx.fill();
     }
-
-    const baseW = Math.min(width * 0.28, 120);
-    let baseH = baseW * 1.15;
-    const gap = baseW * 0.45;
-
-    if (mood === 'listening') {
-      baseH *= 1.12; // Широко розкриті очі (увага)
-    } else if (mood === 'thinking') {
-      baseH *= 0.65; // Примружені очі (думає)
-    } else if (mood === 'speaking') {
-      speakPulse = Math.sin(Date.now() * 0.02) * 6;
-      baseH += speakPulse;
-    }
-
-    const currentH = Math.max(6, baseH * (1 - blinkAmount));
-    const radius = Math.min(28, currentH / 2);
-
-    const centerX = width / 2 + lookX;
-    const centerY = height / 2 + lookY;
-
-    // Неонове світіння як у Vector
-    ctx.fillStyle = '#00ff66';
-    ctx.shadowColor = '#00ff66';
-    ctx.shadowBlur = mood === 'listening' ? 35 : 20;
-
-    // Ліве око
-    const leftX = centerX - gap / 2 - baseW;
-    const eyeY = centerY - currentH / 2;
-    drawRoundedRect(leftX, eyeY, baseW, currentH, radius);
-
-    // Праве око
-    const rightX = centerX + gap / 2;
-    drawRoundedRect(rightX, eyeY, baseW, currentH, radius);
-
-    // Ефект «усмішки» очима під час розмови (нижнє підрізання)
-    if (mood === 'speaking' && blinkAmount < 0.3) {
-      ctx.fillStyle = '#000000';
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.arc(leftX + baseW / 2, eyeY + currentH + baseW * 0.35, baseW * 0.65, Math.PI, 0);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(rightX + baseW / 2, eyeY + currentH + baseW * 0.35, baseW * 0.65, Math.PI, 0);
-      ctx.fill();
-    }
-
-    // Горизонтальні скан-лінії як на OLED екрані Vector
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    for (let y = 0; y < height; y += 5) {
-      ctx.fillRect(0, y, width, 2);
-    }
-
-    requestAnimationFrame(renderEyes);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let y = 0; y < H; y += 5) ctx.fillRect(0, y, W, 2);
+    requestAnimationFrame(draw);
   }
-  renderEyes();
+  draw();
 
-  // --- ГОЛОС ТА РОЗПІЗНАВАННЯ (WEB SPEECH API) ---
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let recognition;
-
-  if (SpeechRecognition) {
-    recognition = new SpeechRecognition();
-    recognition.lang = 'uk-UA';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      mood = 'listening';
-      talkBtn.classList.add('listening');
-      talkBtn.innerText = '👂 Слухаю...';
-      statusBar.innerText = 'Говори, я слухаю...';
-    };
-
-    recognition.onresult = (event) => {
-      const userText = event.results[0][0].transcript;
-      statusBar.innerText = 'Ви: ' + userText;
-      askGemini(userText);
-    };
-
-    recognition.onerror = (event) => {
-      mood = 'idle';
-      resetBtn();
-      statusBar.innerText = 'Не розчув. Натисни ще раз (' + event.error + ')';
-    };
-
-    recognition.onend = () => {
-      if (mood === 'listening') {
-        mood = 'idle';
-        resetBtn();
-      }
-    };
-  } else {
-    statusBar.innerText = 'Ваш браузер не підтримує голосовий ввід. Відкрийте у Safari.';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec;
+  if (SR) {
+    rec = new SR(); rec.lang = 'uk-UA';
+    rec.onstart = () => { mood = 'listening'; talkBtn.classList.add('active'); talkBtn.innerText = '👂 Слухаю...'; status.innerText = 'Говори...'; };
+    rec.onresult = (e) => { const t = e.results[0][0].transcript; status.innerText = 'Ви: ' + t; ask(t); };
+    rec.onerror = () => { mood = 'idle'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; status.innerText = 'Не розчув, натисни ще раз'; };
+    rec.onend = () => { if (mood === 'listening') { mood = 'idle'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; } };
   }
 
-  function resetBtn() {
-    talkBtn.classList.remove('listening');
-    talkBtn.innerText = '🎙 Говорити';
-  }
+  function start() { window.speechSynthesis.cancel(); if (rec) try { rec.start(); } catch(e) {} }
+  talkBtn.onclick = start; c.onclick = start;
 
-  function startListening() {
-    window.speechSynthesis.cancel(); // Зупинити поточну мову, якщо перебили
-    if (recognition) {
-      try { recognition.start(); } catch (e) {}
-    }
-  }
-
-  talkBtn.onclick = startListening;
-  canvas.onclick = startListening;
-
-  function speak(text) {
+  function speak(t) {
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'uk-UA';
+    const u = new SpeechSynthesisUtterance(t); u.lang = 'uk-UA'; u.rate = 1.05; u.pitch = 1.1;
+    u.onstart = () => { mood = 'speaking'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити'; };
+    u.onend = u.onerror = () => { mood = 'idle'; };
+    window.speechSynthesis.speak(u);
+  }
+
+  async function ask(msg) {
+    if (!apiKey) { modal.style.display = 'flex'; return; }
+    mood = 'thinking'; talkBtn.classList.remove('active'); talkBtn.innerText = '🎙 Говорити';
+    history.push({ role: "user", parts: [{ text: msg }] });
+    if (history.length > 16) history = history.slice(-16);
+    try {
+      const domain = "generativelanguage" + ".googleapis.com";
+      const path = "/v1beta/models/gemini-2.5-flash:generateContent?key=";
+      const r = await fetch("https://" + domain + path + apiKey, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: "Ти — робот Вектор у телефоні. Відповідай українською, коротко, дружньо, без зірочок і символів розмітки." }] },
+          contents: history
+        })
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error.message);
+      const reply = d.candidates[0].content.parts[0].text;
+      history.push({ role: "model", parts: [{ text: reply }] });
+      localStorage.setItem('v_hist', JSON.stringify(history));
+      status.innerText = reply; speak(reply);
+    } catch (e) { mood = 'idle'; status.innerText = 'Помилка: ' + e.message; }
+  }
+</script>
+</body>
+</html>
